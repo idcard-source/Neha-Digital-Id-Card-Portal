@@ -1,0 +1,1490 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Neha Digital Print — ID Card Studio v2.0</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Montserrat:wght@500;600;700;800&family=Noto+Sans:wght@400;600;700&family=Poppins:wght@400;500;600;700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet" />
+  <!-- Client-side Libraries: SheetJS, JSZip, jsPDF, QRCode.js -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'sans-serif'] },
+          colors: {
+            brand: {
+              slate: '#0f172a',
+              indigo: '#4f46e5',
+              indigoHover: '#4338ca',
+              surface: '#f8fafc',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body { font-family: 'Inter', sans-serif; background: #f8fafc; color: #0f172a; }
+    .watermark-overlay {
+      background-image: repeating-linear-gradient(
+        -30deg,
+        rgba(15, 23, 42, 0.055) 0px,
+        rgba(15, 23, 42, 0.055) 1px,
+        transparent 1px,
+        transparent 56px
+      );
+      pointer-events: none;
+    }
+    .watermark-text {
+      pointer-events: none;
+      user-select: none;
+      color: rgba(15, 23, 42, 0.14);
+      font-weight: 800;
+      letter-spacing: 0.18em;
+      transform: rotate(-28deg);
+      white-space: nowrap;
+    }
+    .no-select {
+      -webkit-user-select: none;
+      user-select: none;
+    }
+    .field-selected {
+      outline: 2px solid #4f46e5;
+      outline-offset: 1px;
+      box-shadow: 0 0 0 4px rgba(79, 70, 229, 0.15);
+    }
+    .resize-handle {
+      width: 11px;
+      height: 11px;
+      background: #4f46e5;
+      border: 2px solid #ffffff;
+      border-radius: 3px;
+      position: absolute;
+      right: -6px;
+      bottom: -6px;
+      cursor: nwse-resize;
+      z-index: 20;
+    }
+    .field-delete-btn {
+      position: absolute;
+      top: -9px;
+      right: -9px;
+      width: 18px;
+      height: 18px;
+      border-radius: 9999px;
+      background: #0f172a;
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 700;
+      line-height: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      z-index: 25;
+      border: 1.5px solid #ffffff;
+    }
+    .field-delete-btn:hover { background: #e11d48; }
+    @media print {
+      body.client-mode-lock * { display: none !important; }
+      body.client-mode-lock::after {
+        content: "Printing is disabled in Client Preview Mode. Contact Neha Digital Print.";
+        display: block;
+        font-size: 20px;
+        font-weight: 700;
+        text-align: center;
+        margin-top: 40vh;
+        color: #0f172a;
+      }
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #f1f5f9; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col client-mode-lock">
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm"></div>
+
+  <!-- Admin PIN Modal -->
+  <div id="pin-modal" class="fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-sm p-6">
+      <div class="flex items-center justify-between mb-4">
+        <div>
+          <h3 class="text-base font-bold text-slate-900">Admin Print Mode</h3>
+          <p class="text-xs text-slate-500">Enter PIN to unlock PDF export &amp; duplex sheets</p>
+        </div>
+        <button onclick="closePinModal()" class="text-slate-400 hover:text-slate-700 p-1 rounded-lg">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <input id="pin-input" type="password" inputmode="numeric" maxlength="6" placeholder="Default PIN: 1234" class="w-full px-4 py-3 rounded-xl border border-slate-300 text-center text-lg tracking-widest font-bold focus:outline-none focus:ring-2 focus:ring-indigo-600 mb-3" />
+      <p id="pin-error" class="text-xs text-rose-600 font-medium hidden mb-3 text-center">Incorrect PIN. Default is 1234.</p>
+      <div class="flex gap-2">
+        <button onclick="closePinModal()" class="flex-1 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-semibold text-sm hover:bg-slate-50">Cancel</button>
+        <button onclick="verifyAdminPin()" class="flex-1 py-2.5 rounded-xl bg-slate-900 text-white font-semibold text-sm hover:bg-indigo-600 transition">Unlock</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Header -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-40">
+    <div class="max-w-[1600px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center shadow-sm">
+          <svg class="w-5 h-5 text-indigo-400" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10 6H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V8a2 2 0 00-2-2h-5m-4 0V5a2 2 0 114 0v1m-4 0a2 2 0 104 0m-5 8a2 2 0 100-4 2 2 0 000 4zm0 0c1.306 0 2.417.835 2.83 2M9 14a3.001 3.001 0 00-2.83 2M15 11h3m-3 4h2"/></svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-sm sm:text-base font-extrabold tracking-tight text-slate-900">Neha Digital Print</h1>
+            <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">Studio v2.0</span>
+          </div>
+          <p class="text-[11px] text-slate-500">Duplex ID Card &amp; Lanyard Pre-Press Automation</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2.5">
+        <button onclick="loadSampleDemo()" class="hidden sm:flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm transition">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+          Load Sample Demo Data
+        </button>
+
+        <div class="bg-slate-100 p-1 rounded-xl border border-slate-200 flex items-center">
+          <button id="btn-mode-client" onclick="switchMode('client')" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition bg-white text-slate-900 shadow-sm">Client Preview</button>
+          <button id="btn-mode-admin" onclick="requestAdminMode()" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition text-slate-500 hover:text-slate-900 flex items-center gap-1">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
+            Admin Print
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- 4-Step Wizard Indicator -->
+  <div class="bg-white border-b border-slate-200">
+    <div class="max-w-[1600px] mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-4 overflow-x-auto">
+      <div class="flex items-center gap-2 min-w-max">
+        <button onclick="goToStep(1)" id="wiz-btn-1" class="flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-900 text-white transition">
+          <span class="w-5 h-5 rounded-full bg-indigo-500 text-white text-[10px] flex items-center justify-center">1</span>
+          Upload Files
+        </button>
+        <span class="text-slate-300 font-bold">→</span>
+        <button onclick="goToStep(2)" id="wiz-btn-2" class="flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 transition">
+          <span class="w-5 h-5 rounded-full bg-slate-300 text-slate-700 text-[10px] flex items-center justify-center">2</span>
+          Front &amp; Back Editor
+        </button>
+        <span class="text-slate-300 font-bold">→</span>
+        <button onclick="goToStep(3)" id="wiz-btn-3" class="flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 transition">
+          <span class="w-5 h-5 rounded-full bg-slate-300 text-slate-700 text-[10px] flex items-center justify-center">3</span>
+          Preview &amp; Gemini QC
+        </button>
+        <span class="text-slate-300 font-bold">→</span>
+        <button onclick="goToStep(4)" id="wiz-btn-4" class="flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 transition">
+          <span class="w-5 h-5 rounded-full bg-slate-300 text-slate-700 text-[10px] flex items-center justify-center">4</span>
+          Print Sheet PDF
+        </button>
+      </div>
+      <div class="flex items-center gap-2 text-xs text-slate-500 min-w-max">
+        <span class="px-2.5 py-1 rounded-lg bg-slate-100 font-semibold text-slate-700">Records: <strong id="top-stat-records">0</strong></span>
+        <span class="px-2.5 py-1 rounded-lg bg-slate-100 font-semibold text-slate-700">Photos: <strong id="top-stat-photos">0</strong></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Content -->
+  <main class="max-w-[1600px] w-full mx-auto px-4 sm:px-6 py-6 flex-1">
+
+    <!-- ==================== STEP 1: UPLOAD FILES ==================== -->
+    <section id="panel-step-1" class="flex flex-col gap-5">
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-6">
+        <div class="flex flex-wrap items-center justify-between gap-4 mb-6">
+          <div>
+            <h2 class="text-lg font-extrabold text-slate-900">Step 1: Upload Your Print Files</h2>
+            <p class="text-xs text-slate-500 mt-1">All processing happens securely inside your browser. Nothing is uploaded to external servers.</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button onclick="loadSampleDemo()" class="px-4 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold transition">
+              Load Sample Demo Data (6 Students + QR + Family)
+            </button>
+            <button onclick="goToStep(2)" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition">
+              Continue to Editor →
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <!-- Front Design -->
+          <label class="group cursor-pointer rounded-2xl border-2 border-dashed border-slate-300 hover:border-indigo-500 bg-slate-50 hover:bg-indigo-50/40 p-5 transition flex flex-col justify-between min-h-[150px]">
+            <div>
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-xs font-bold text-slate-900">Card Front Design</span>
+                <span id="badge-front" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-600">Required</span>
+              </div>
+              <p class="text-[11px] text-slate-500">PNG or JPG exported from CorelDRAW / Canva (300 DPI recommended).</p>
+            </div>
+            <input type="file" accept="image/png,image/jpeg" class="hidden" onchange="handleDesignUpload(event, 'front')" />
+            <div id="label-front" class="mt-4 text-xs font-semibold text-indigo-600 group-hover:underline truncate">Choose Front Image...</div>
+          </label>
+
+          <!-- Back Design (Optional) -->
+          <label class="group cursor-pointer rounded-2xl border-2 border-dashed border-slate-300 hover:border-indigo-500 bg-slate-50 hover:bg-indigo-50/40 p-5 transition flex flex-col justify-between min-h-[150px]">
+            <div>
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-xs font-bold text-slate-900">Card Back Design</span>
+                <span id="badge-back" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-600">Optional</span>
+              </div>
+              <p class="text-[11px] text-slate-500">Upload if your card is Both-Sided (Duplex print).</p>
+            </div>
+            <input type="file" accept="image/png,image/jpeg" class="hidden" onchange="handleDesignUpload(event, 'back')" />
+            <div id="label-back" class="mt-4 text-xs font-semibold text-indigo-600 group-hover:underline truncate">Choose Back Image...</div>
+          </label>
+
+          <!-- Excel / CSV -->
+          <label class="group cursor-pointer rounded-2xl border-2 border-dashed border-slate-300 hover:border-indigo-500 bg-slate-50 hover:bg-indigo-50/40 p-5 transition flex flex-col justify-between min-h-[150px]">
+            <div>
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-xs font-bold text-slate-900">Excel / CSV Data</span>
+                <span id="badge-excel" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-600">Required</span>
+              </div>
+              <p class="text-[11px] text-slate-500">Columns for Name, GR/Roll No, Class, Parents, QR URL, etc.</p>
+            </div>
+            <input type="file" accept=".xlsx,.xls,.csv" class="hidden" onchange="handleExcelUpload(event)" />
+            <div id="label-excel" class="mt-4 text-xs font-semibold text-indigo-600 group-hover:underline truncate">Choose .xlsx / .csv...</div>
+          </label>
+
+          <!-- Photos ZIP -->
+          <label class="group cursor-pointer rounded-2xl border-2 border-dashed border-slate-300 hover:border-indigo-500 bg-slate-50 hover:bg-indigo-50/40 p-5 transition flex flex-col justify-between min-h-[150px]">
+            <div>
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-xs font-bold text-slate-900">Photos ZIP Folder</span>
+                <span id="badge-zip" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-600">Optional</span>
+              </div>
+              <p class="text-[11px] text-slate-500">JPG/PNG files named by GR No (e.g. <code>101.jpg</code>, <code>101_father.jpg</code>).</p>
+            </div>
+            <input type="file" accept=".zip" class="hidden" onchange="handleZipUpload(event)" />
+            <div id="label-zip" class="mt-4 text-xs font-semibold text-indigo-600 group-hover:underline truncate">Choose .zip Folder...</div>
+          </label>
+        </div>
+
+        <!-- Card Size & Photo Match Config -->
+        <div class="mt-5 grid grid-cols-1 md:grid-cols-3 gap-4 pt-5 border-t border-slate-100">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1.5">Card Size Preset</label>
+            <select id="card-size-select" onchange="onCardSizeChange()" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-600">
+              <option value="86x54">CR80 Landscape (86 × 54 mm)</option>
+              <option value="54x86">CR80 Portrait (54 × 86 mm)</option>
+              <option value="88.9x127">3.5 × 5 in Portrait (88.9 × 127 mm)</option>
+              <option value="101.6x152.4">4 × 6 in Event Badge (101.6 × 152.4 mm)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1.5">Match Student Photo By Column</label>
+            <select id="photo-match-col" onchange="renderCanvas(); runLocalPreflight();" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-600">
+              <option value="">— Upload Excel First —</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1.5">QR Code Data Column</label>
+            <select id="qr-data-col" onchange="renderCanvas();" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-600">
+              <option value="">— Upload Excel First —</option>
+            </select>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== STEP 2: FRONT & BACK EDITOR ==================== -->
+    <section id="panel-step-2" class="hidden grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+
+      <!-- Left: 1-to-1 Clean Field Palette -->
+      <div class="xl:col-span-3 bg-white rounded-2xl border border-slate-200 shadow-sm p-4 flex flex-col gap-4">
+        <div>
+          <h2 class="text-sm font-extrabold text-slate-900">1-to-1 Field Palette</h2>
+          <p class="text-[11px] text-slate-500 mt-0.5">Click any item once to place it on the <strong id="palette-active-side-label" class="text-indigo-600">Front Side</strong>.</p>
+        </div>
+
+        <!-- Photo Slots Group -->
+        <div>
+          <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2">Photo Slots</p>
+          <div class="grid grid-cols-2 gap-1.5">
+            <button onclick="addPhotoSlot('student', 'Student Photo')" class="px-2.5 py-2 rounded-xl bg-slate-50 hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 text-left text-[11px] font-semibold text-slate-800 transition">+ Student Photo</button>
+            <button onclick="addPhotoSlot('father', 'Father Photo')" class="px-2.5 py-2 rounded-xl bg-slate-50 hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 text-left text-[11px] font-semibold text-slate-800 transition">+ Father Photo</button>
+            <button onclick="addPhotoSlot('mother', 'Mother Photo')" class="px-2.5 py-2 rounded-xl bg-slate-50 hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 text-left text-[11px] font-semibold text-slate-800 transition">+ Mother Photo</button>
+            <button onclick="addPhotoSlot('guardian', 'Guardian Photo')" class="px-2.5 py-2 rounded-xl bg-slate-50 hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 text-left text-[11px] font-semibold text-slate-800 transition">+ Guardian Photo</button>
+          </div>
+        </div>
+
+        <!-- Dynamic QR Code -->
+        <div>
+          <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2">Dynamic Code</p>
+          <button onclick="addQrField()" class="w-full px-3 py-2 rounded-xl bg-slate-900 hover:bg-indigo-600 text-white text-xs font-semibold flex items-center justify-center gap-2 transition">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"/></svg>
+            + Add Dynamic QR Code
+          </button>
+        </div>
+
+        <!-- Text Fields from Excel -->
+        <div class="border-t border-slate-100 pt-3">
+          <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2">Text Fields (Excel Columns)</p>
+          <div id="text-field-palette" class="flex flex-wrap gap-1.5">
+            <span class="text-xs text-slate-400 italic">Upload Excel or load Demo Data.</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Center: Front / Back Toggle + Interactive Canvas -->
+      <div class="xl:col-span-6 bg-white rounded-2xl border border-slate-200 shadow-sm p-4 flex flex-col gap-3">
+        <!-- Front / Back Switcher & Controls -->
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+          <div class="bg-slate-100 p-1 rounded-xl flex items-center border border-slate-200">
+            <button id="tab-front" onclick="switchSide('front')" class="px-4 py-1.5 rounded-lg text-xs font-bold bg-slate-900 text-white shadow-sm transition">Front Side</button>
+            <button id="tab-back" onclick="switchSide('back')" class="px-4 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 transition">Back Side</button>
+          </div>
+
+          <div class="flex items-center gap-1.5">
+            <button onclick="prevRecord()" class="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700" title="Previous">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+            </button>
+            <span id="record-counter" class="text-xs font-bold text-slate-800 px-2 min-w-[68px] text-center">0 / 0</span>
+            <button onclick="nextRecord()" class="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700" title="Next">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+            </button>
+            <button onclick="jumpToLongestText()" class="ml-1 px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold">
+              Check Longest Text
+            </button>
+          </div>
+        </div>
+
+        <!-- Stage -->
+        <div class="bg-slate-100 rounded-xl border border-slate-200 min-h-[390px] sm:min-h-[440px] flex items-center justify-center p-4 sm:p-6 overflow-auto">
+          <div id="card-stage" class="relative bg-white shadow-2xl rounded-sm overflow-hidden no-select" style="width: 440px; height: 276px;">
+            <img id="stage-bg-img" alt="" class="absolute inset-0 w-full h-full object-fill pointer-events-none hidden" />
+            <div id="stage-empty-state" class="absolute inset-0 flex flex-col items-center justify-center text-slate-400 bg-gradient-to-br from-slate-50 to-slate-100 p-6 text-center pointer-events-none">
+              <svg class="w-9 h-9 mb-2 opacity-50" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+              <p id="stage-empty-title" class="text-xs font-bold text-slate-600">No Front Design Uploaded</p>
+              <p class="text-[11px] text-slate-400 mt-0.5">Go to Step 1 to upload PNG/JPG or click "Load Sample Demo Data".</p>
+            </div>
+            <div id="stage-fields-layer" class="absolute inset-0"></div>
+            <div id="stage-watermark" class="watermark-overlay absolute inset-0 flex items-center justify-center overflow-hidden z-30">
+              <div class="watermark-text text-lg sm:text-xl">PREVIEW - NEHA DIGITAL PRINT</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between text-[11px] text-slate-500">
+          <span id="stage-meta-label">Front Side • 86 × 54 mm</span>
+          <button onclick="goToStep(3)" class="font-bold text-indigo-600 hover:underline">Next: Preview &amp; Gemini QC →</button>
+        </div>
+      </div>
+
+      <!-- Right: Clean Property Inspector -->
+      <div class="xl:col-span-3 bg-white rounded-2xl border border-slate-200 shadow-sm p-4 flex flex-col gap-3">
+        <div class="flex items-center justify-between pb-2 border-b border-slate-100">
+          <h3 class="text-sm font-extrabold text-slate-900">Inspector</h3>
+          <button id="btn-del-selected" onclick="deleteSelectedField()" class="hidden text-xs font-semibold text-rose-600 hover:bg-rose-50 px-2 py-1 rounded-lg">Remove ×</button>
+        </div>
+
+        <div id="inspector-empty" class="text-xs text-slate-400 py-8 text-center">
+          Select any item on the card to adjust font, alignment, overflow rule, or photo shape mask.
+        </div>
+
+        <!-- Text Inspector -->
+        <div id="inspector-text" class="hidden flex-col gap-3 text-xs">
+          <div>
+            <span class="block text-[11px] font-semibold text-slate-500 mb-1">Field</span>
+            <div id="insp-text-name" class="px-3 py-1.5 rounded-lg bg-slate-100 font-bold text-slate-800"></div>
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-500 mb-1">Font Family</label>
+            <select id="insp-font" onchange="updateFieldProp()" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white">
+              <option value="Inter">Inter</option>
+              <option value="Poppins">Poppins</option>
+              <option value="Montserrat">Montserrat</option>
+              <option value="Roboto">Roboto</option>
+              <option value="Noto Sans">Noto Sans</option>
+            </select>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-500 mb-1">Size (pt)</label>
+              <input id="insp-size" type="number" min="5" max="42" step="0.5" onchange="updateFieldProp()" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-500 mb-1">Color</label>
+              <input id="insp-color" type="color" onchange="updateFieldProp()" class="w-full h-8 rounded-lg border border-slate-300 cursor-pointer" />
+            </div>
+          </div>
+          <div class="flex gap-1.5">
+            <button id="insp-bold" onclick="toggleProp('bold')" class="flex-1 py-1.5 rounded-lg border border-slate-300 font-bold">B</button>
+            <button id="insp-align-left" onclick="setAlign('left')" class="flex-1 py-1.5 rounded-lg border border-slate-300">L</button>
+            <button id="insp-align-center" onclick="setAlign('center')" class="flex-1 py-1.5 rounded-lg border border-slate-300">C</button>
+            <button id="insp-align-right" onclick="setAlign('right')" class="flex-1 py-1.5 rounded-lg border border-slate-300">R</button>
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-500 mb-1">Long Text Overflow</label>
+            <select id="insp-overflow" onchange="updateFieldProp()" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white">
+              <option value="shrink">Auto-Shrink (Single Line)</option>
+              <option value="wrap">2-Line Wrap</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Photo Inspector -->
+        <div id="inspector-photo" class="hidden flex-col gap-3 text-xs">
+          <div>
+            <span class="block text-[11px] font-semibold text-slate-500 mb-1">Photo Slot</span>
+            <div id="insp-photo-name" class="px-3 py-1.5 rounded-lg bg-slate-100 font-bold text-slate-800"></div>
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-500 mb-1.5">Shape Mask</label>
+            <div class="grid grid-cols-2 gap-1.5">
+              <button onclick="setShape('rect')" id="shape-rect" class="py-1.5 rounded-lg border border-slate-300 font-medium">Rectangle</button>
+              <button onclick="setShape('rounded')" id="shape-rounded" class="py-1.5 rounded-lg border border-slate-300 font-medium">Rounded</button>
+              <button onclick="setShape('circle')" id="shape-circle" class="py-1.5 rounded-lg border border-slate-300 font-medium">Circle</button>
+              <button onclick="setShape('triangle')" id="shape-triangle" class="py-1.5 rounded-lg border border-slate-300 font-medium">Triangle</button>
+            </div>
+          </div>
+          <div>
+            <div class="flex justify-between mb-1">
+              <label class="text-[11px] font-semibold text-slate-500">Headroom Focus Y</label>
+              <span id="insp-focus-lbl" class="text-[11px] font-bold">20%</span>
+            </div>
+            <input id="insp-focus" type="range" min="0" max="100" value="20" oninput="setFocusY(this.value)" class="w-full accent-indigo-600" />
+          </div>
+        </div>
+
+        <!-- QR Inspector -->
+        <div id="inspector-qr" class="hidden text-xs text-slate-600 bg-slate-50 rounded-xl p-3 border border-slate-200">
+          Dynamic QR Code automatically encodes the selected <strong>QR Code Data Column</strong> from Step 1 for every card.
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== STEP 3: PREVIEW & GEMINI AI PREFLIGHT QC ==================== -->
+    <section id="panel-step-3" class="hidden flex flex-col gap-5">
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-6">
+        <div class="flex flex-wrap items-center justify-between gap-4 mb-5">
+          <div>
+            <h2 class="text-lg font-extrabold text-slate-900">Step 3: Live Preview &amp; AI Preflight QC</h2>
+            <p class="text-xs text-slate-500 mt-1">Verify your batch before printing. Use Google Gemini AI to catch anomalies, formatting issues, and long names.</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button id="btn-gemini-qc" onclick="runGeminiPreflight()" class="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm flex items-center gap-2 transition">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"/></svg>
+              Run Gemini AI Preflight Check
+            </button>
+            <button onclick="goToStep(4)" class="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition">
+              Proceed to Print Sheet →
+            </button>
+          </div>
+        </div>
+
+        <!-- Local QC Summary Cards -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-5">
+          <div class="rounded-xl bg-rose-50 border border-rose-200 p-4">
+            <div class="text-xs font-bold text-rose-700">Missing Photos</div>
+            <div id="qc-missing" class="text-2xl font-extrabold text-rose-900 mt-1">0</div>
+          </div>
+          <div class="rounded-xl bg-amber-50 border border-amber-200 p-4">
+            <div class="text-xs font-bold text-amber-700">Duplicate IDs / GR No</div>
+            <div id="qc-dups" class="text-2xl font-extrabold text-amber-900 mt-1">0</div>
+          </div>
+          <div class="rounded-xl bg-indigo-50 border border-indigo-200 p-4">
+            <div class="text-xs font-bold text-indigo-700">Extra-Long Names (&gt;22 chars)</div>
+            <div id="qc-long" class="text-2xl font-extrabold text-indigo-900 mt-1">0</div>
+          </div>
+        </div>
+
+        <!-- Gemini AI Report Box -->
+        <div id="gemini-report-box" class="rounded-2xl border border-slate-200 bg-slate-50 p-5">
+          <div class="flex items-center gap-2 mb-2">
+            <span class="w-2 h-2 rounded-full bg-indigo-600"></span>
+            <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-700">Gemini AI Preflight Report</h3>
+          </div>
+          <div id="gemini-report-content" class="text-xs text-slate-600 leading-relaxed">
+            Click <strong>"Run Gemini AI Preflight Check"</strong> to analyze your uploaded Excel records with Google Gemini and get smart fix recommendations.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== STEP 4: ADMIN PRINT SHEET GENERATOR ==================== -->
+    <section id="panel-step-4" class="hidden flex flex-col gap-5">
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 relative overflow-hidden">
+        <!-- Lock Overlay in Client Mode -->
+        <div id="admin-lock-overlay" class="absolute inset-0 bg-slate-900/80 backdrop-blur-[2px] z-20 flex flex-col items-center justify-center p-6 text-center text-white">
+          <div class="w-12 h-12 rounded-2xl bg-slate-800 border border-slate-700 flex items-center justify-center mb-3">
+            <svg class="w-6 h-6 text-indigo-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
+          </div>
+          <h3 class="text-base font-bold">Admin Print Mode Required</h3>
+          <p class="text-xs text-slate-300 max-w-md mt-1 mb-4">PDF export and duplex sheet imposition are restricted to Neha Digital Print Admin (default PIN: 1234).</p>
+          <button onclick="requestAdminMode()" class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow-lg transition">Unlock Admin Mode</button>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-4 mb-5">
+          <div>
+            <h2 class="text-lg font-extrabold text-slate-900">Step 4: Duplex Print Sheet Generator</h2>
+            <p class="text-xs text-slate-500 mt-1">Generates exact mirrored Back grids (e.g., Front 1-2 | Back 2-1) so cards align perfectly when fused.</p>
+          </div>
+          <div id="imposition-badge" class="px-3.5 py-1.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-800 text-xs font-bold">
+            Calculating grid...
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-5">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1.5">Sheet Size</label>
+            <select id="sheet-size" onchange="updateImpositionBadge()" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-xs font-medium">
+              <option value="210x297">A4 (210 × 297 mm)</option>
+              <option value="304.8x457.2" selected>12 × 18 in (304.8 × 457.2 mm)</option>
+              <option value="330.2x482.6">13 × 19 in (330.2 × 482.6 mm)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1.5">Printing Side (Duplex Logic)</label>
+            <select id="duplex-mode" onchange="updateImpositionBadge()" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-xs font-medium">
+              <option value="single">Single-Sided (Front Only)</option>
+              <option value="same-back">Both-Sided (Same Back for All)</option>
+              <option value="variable-back" selected>Both-Sided (Variable Back Data)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1.5">Bleed (per side)</label>
+            <select id="sheet-bleed" onchange="updateImpositionBadge()" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-xs font-medium">
+              <option value="2" selected>2 mm (Standard)</option>
+              <option value="3">3 mm (Heavy)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1.5">Gutter Spacing (mm)</label>
+            <input id="sheet-gutter" type="number" min="0" max="15" step="0.5" value="3" onchange="updateImpositionBadge()" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs font-medium" />
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-4 pt-4 border-t border-slate-100">
+          <label class="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+            <input id="sheet-cropmarks" type="checkbox" checked class="w-4 h-4 accent-indigo-600 rounded" />
+            Include Corner Crop / Cutting Marks
+          </label>
+          <button onclick="exportPrintPDF()" class="px-6 py-3 rounded-xl bg-slate-900 hover:bg-indigo-600 text-white text-xs font-bold shadow-md flex items-center gap-2 transition">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+            Download Print-Ready PDF
+          </button>
+        </div>
+
+        <!-- Export Progress -->
+        <div id="pdf-prog-wrap" class="hidden mt-5">
+          <div class="flex justify-between text-xs font-bold text-slate-700 mb-1">
+            <span id="pdf-prog-label">Preparing PDF...</span>
+            <span id="pdf-prog-pct">0%</span>
+          </div>
+          <div class="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
+            <div id="pdf-prog-bar" class="h-full bg-indigo-600 transition-all duration-150" style="width: 0%;"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="text-center text-[11px] text-slate-400 py-4 border-t border-slate-200 bg-white">
+    Neha Digital Print — ID Card Studio v2.0 &bull; Duplex Imposition &amp; Gemini AI Preflight
+  </footer>
+
+  <!-- Hidden QR staging container -->
+  <div id="qr-hidden-stage" class="hidden"></div>
+
+  <script>
+    const ADMIN_PIN = '1234';
+    const state = {
+      step: 1,
+      mode: 'client',
+      activeSide: 'front', // 'front' | 'back'
+      cardWmm: 86,
+      cardHmm: 54,
+      frontBg: null, frontBgObj: null,
+      backBg: null, backBgObj: null,
+      headers: [],
+      records: [],
+      currentIndex: 0,
+      photos: {}, // { normalizedFilename: { dataUrl, imgObj, w, h } }
+      fields: { front: [], back: [] },
+      selectedFieldId: null,
+      drag: null,
+      resize: null,
+    };
+
+    // Disable right-click and quick download shortcuts in Client Mode
+    document.addEventListener('contextmenu', (e) => {
+      if (state.mode === 'client') {
+        e.preventDefault();
+        toast('Right-click is disabled in Client Preview Mode.', 'warning');
+      }
+    });
+    document.addEventListener('keydown', (e) => {
+      if (state.mode === 'client' && (e.ctrlKey || e.metaKey) && ['s', 'p', 'u'].includes(e.key.toLowerCase())) {
+        e.preventDefault();
+        toast('Download/Print shortcuts are disabled in Client Mode.', 'warning');
+      }
+    });
+
+    function toast(msg, type = 'info') {
+      const wrap = document.getElementById('toast-container');
+      const cls = {
+        info: 'bg-slate-900 text-white',
+        success: 'bg-emerald-600 text-white',
+        warning: 'bg-amber-500 text-slate-950',
+        error: 'bg-rose-600 text-white',
+      }[type] || 'bg-slate-900 text-white';
+      const el = document.createElement('div');
+      el.className = `px-4 py-2.5 rounded-xl shadow-lg text-xs font-semibold ${cls} transition-opacity duration-300`;
+      el.textContent = msg;
+      wrap.appendChild(el);
+      setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 300); }, 3200);
+    }
+
+    function goToStep(step) {
+      state.step = step;
+      [1, 2, 3, 4].forEach((n) => {
+        document.getElementById(`panel-step-${n}`).classList.toggle('hidden', n !== step);
+        const btn = document.getElementById(`wiz-btn-${n}`);
+        if (n === step) {
+          btn.className = 'flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-900 text-white transition';
+          btn.querySelector('span').className = 'w-5 h-5 rounded-full bg-indigo-500 text-white text-[10px] flex items-center justify-center';
+        } else {
+          btn.className = 'flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 transition';
+          btn.querySelector('span').className = 'w-5 h-5 rounded-full bg-slate-300 text-slate-700 text-[10px] flex items-center justify-center';
+        }
+      });
+      if (step === 2) { updateStageSize(); renderCanvas(); }
+      if (step === 3) runLocalPreflight();
+      if (step === 4) updateImpositionBadge();
+    }
+
+    // =========================================================================
+    // ADMIN PIN & MODE
+    // =========================================================================
+    function requestAdminMode() {
+      if (state.mode === 'admin') return;
+      document.getElementById('pin-input').value = '';
+      document.getElementById('pin-error').classList.add('hidden');
+      const m = document.getElementById('pin-modal');
+      m.classList.remove('hidden'); m.classList.add('flex');
+      setTimeout(() => document.getElementById('pin-input').focus(), 100);
+    }
+    function closePinModal() {
+      const m = document.getElementById('pin-modal');
+      m.classList.add('hidden'); m.classList.remove('flex');
+    }
+    function verifyAdminPin() {
+      if (document.getElementById('pin-input').value.trim() === ADMIN_PIN) {
+        closePinModal();
+        switchMode('admin');
+        toast('Admin Print Mode unlocked.', 'success');
+      } else {
+        document.getElementById('pin-error').classList.remove('hidden');
+      }
+    }
+    document.getElementById('pin-input').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') verifyAdminPin();
+    });
+
+    function switchMode(mode) {
+      state.mode = mode;
+      const isAdmin = mode === 'admin';
+      document.body.classList.toggle('client-mode-lock', !isAdmin);
+      document.getElementById('btn-mode-client').className = isAdmin
+        ? 'px-3 py-1.5 rounded-lg text-xs font-semibold transition text-slate-500 hover:text-slate-900'
+        : 'px-3 py-1.5 rounded-lg text-xs font-semibold transition bg-white text-slate-900 shadow-sm';
+      document.getElementById('btn-mode-admin').className = isAdmin
+        ? 'px-3 py-1.5 rounded-lg text-xs font-semibold transition bg-slate-900 text-white shadow-sm flex items-center gap-1'
+        : 'px-3 py-1.5 rounded-lg text-xs font-semibold transition text-slate-500 hover:text-slate-900 flex items-center gap-1';
+      document.getElementById('stage-watermark').classList.toggle('hidden', isAdmin);
+      document.getElementById('admin-lock-overlay').classList.toggle('hidden', isAdmin);
+    }
+
+    // =========================================================================
+    // FILE UPLOADS
+    // =========================================================================
+    function onCardSizeChange() {
+      const [w, h] = document.getElementById('card-size-select').value.split('x').map(Number);
+      state.cardWmm = w; state.cardHmm = h;
+      updateStageSize();
+      updateImpositionBadge();
+      renderCanvas();
+    }
+
+    function updateStageSize() {
+      const stage = document.getElementById('card-stage');
+      const maxW = 460, maxH = 380;
+      const r = state.cardWmm / state.cardHmm;
+      let w = maxW, h = w / r;
+      if (h > maxH) { h = maxH; w = h * r; }
+      stage.style.width = `${Math.round(w)}px`;
+      stage.style.height = `${Math.round(h)}px`;
+      document.getElementById('stage-meta-label').textContent = `${state.activeSide === 'front' ? 'Front' : 'Back'} Side • ${state.cardWmm} × ${state.cardHmm} mm`;
+    }
+
+    function handleDesignUpload(e, side) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const img = new Image();
+        img.onload = () => {
+          if (side === 'front') { state.frontBg = ev.target.result; state.frontBgObj = img; }
+          else { state.backBg = ev.target.result; state.backBgObj = img; }
+          document.getElementById(`label-${side}`).textContent = file.name;
+          const b = document.getElementById(`badge-${side}`);
+          b.textContent = 'Ready';
+          b.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700';
+          if (state.activeSide === side) renderCanvas();
+          toast(`${side === 'front' ? 'Front' : 'Back'} design loaded.`, 'success');
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function handleExcelUpload(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const wb = XLSX.read(new Uint8Array(ev.target.result), { type: 'array' });
+        const json = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
+        if (!json.length) { toast('Excel file is empty.', 'error'); return; }
+        state.headers = Object.keys(json[0]);
+        state.records = json;
+        state.currentIndex = 0;
+        document.getElementById('label-excel').textContent = `${file.name} (${json.length} rows)`;
+        const b = document.getElementById('badge-excel');
+        b.textContent = 'Loaded';
+        b.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700';
+        syncColumnsUI();
+        renderCanvas();
+        toast(`Loaded ${json.length} records.`, 'success');
+      };
+      reader.readAsArrayBuffer(file);
+    }
+
+    async function handleZipUpload(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      toast('Extracting photos ZIP...', 'info');
+      const zip = await JSZip.loadAsync(file);
+      state.photos = {};
+      const jobs = [];
+      zip.forEach((_, entry) => {
+        if (entry.dir) return;
+        const low = entry.name.toLowerCase();
+        if (!/\.(jpg|jpeg|png|webp)$/.test(low)) return;
+        const key = normalizeKey(entry.name.split('/').pop());
+        jobs.push(entry.async('base64').then((b64) => new Promise((res) => {
+          const mime = low.endsWith('.png') ? 'image/png' : 'image/jpeg';
+          const url = `data:${mime};base64,${b64}`;
+          const im = new Image();
+          im.onload = () => { state.photos[key] = { dataUrl: url, imgObj: im, w: im.naturalWidth, h: im.naturalHeight }; res(); };
+          im.onerror = res;
+          im.src = url;
+        })));
+      });
+      await Promise.all(jobs);
+      document.getElementById('label-zip').textContent = `${file.name} (${Object.keys(state.photos).length} photos)`;
+      const b = document.getElementById('badge-zip');
+      b.textContent = 'Loaded';
+      b.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700';
+      document.getElementById('top-stat-photos').textContent = Object.keys(state.photos).length;
+      renderCanvas();
+      toast(`Extracted ${Object.keys(state.photos).length} photos.`, 'success');
+    }
+
+    function normalizeKey(s) {
+      return String(s || '').trim().toLowerCase().replace(/\.(jpg|jpeg|png|webp)$/i, '');
+    }
+
+    function syncColumnsUI() {
+      document.getElementById('top-stat-records').textContent = state.records.length;
+      document.getElementById('top-stat-photos').textContent = Object.keys(state.photos).length;
+
+      const photoSel = document.getElementById('photo-match-col');
+      const qrSel = document.getElementById('qr-data-col');
+      photoSel.innerHTML = ''; qrSel.innerHTML = '';
+      state.headers.forEach((h) => {
+        photoSel.innerHTML += `<option value="${h}">${h}</option>`;
+        qrSel.innerHTML += `<option value="${h}">${h}</option>`;
+      });
+      const pGuess = state.headers.find((h) => /gr|roll|id|photo/i.test(h));
+      const qGuess = state.headers.find((h) => /qr|url|code|gr|id/i.test(h));
+      if (pGuess) photoSel.value = pGuess;
+      if (qGuess) qrSel.value = qGuess;
+
+      const pal = document.getElementById('text-field-palette');
+      pal.innerHTML = '';
+      state.headers.forEach((h) => {
+        const btn = document.createElement('button');
+        btn.className = 'px-2.5 py-1.5 rounded-lg bg-slate-50 hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 text-[11px] font-semibold text-slate-700 transition';
+        btn.textContent = `+ ${h}`;
+        btn.onclick = () => addTextField(h);
+        pal.appendChild(btn);
+      });
+    }
+
+    // =========================================================================
+    // DEMO DATA GENERATOR (6 Students + Father/Mother/Guardian + QR + Portraits)
+    // =========================================================================
+    function makeCardCanvas(isBack) {
+      const c = document.createElement('canvas');
+      c.width = 1016; c.height = 638;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, c.width, c.height);
+      if (!isBack) {
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(0, 0, c.width, 138);
+        ctx.fillStyle = '#4f46e5';
+        ctx.fillRect(0, 138, c.width, 12);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 42px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('NEHA INTERNATIONAL SCHOOL', c.width / 2, 68);
+        ctx.fillStyle = '#c7d2fe';
+        ctx.font = '600 21px Inter, sans-serif';
+        ctx.fillText('STUDENT IDENTITY CARD • 2026–27', c.width / 2, 110);
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(0, c.height - 48, c.width, 48);
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = '500 18px Inter, sans-serif';
+        ctx.fillText('Sion, Mumbai  •  Tel: +91 98200 00000', c.width / 2, c.height - 18);
+      } else {
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(0, 0, c.width, c.height);
+        ctx.fillStyle = '#4f46e5';
+        ctx.fillRect(0, 0, c.width, 76);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 28px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('PARENTS & EMERGENCY DETAILS', c.width / 2, 48);
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(24, 100, c.width - 48, c.height - 140);
+      }
+      return c.toDataURL('image/png');
+    }
+
+    function makePortrait(initials, bg) {
+      const c = document.createElement('canvas');
+      c.width = 400; c.height = 480;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, 400, 480);
+      ctx.fillStyle = 'rgba(255,255,255,0.22)';
+      ctx.beginPath(); ctx.arc(200, 170, 82, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(200, 420, 145, 130, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 92px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(initials, 200, 210);
+      return c.toDataURL('image/jpeg', 0.9);
+    }
+
+    function loadSampleDemo() {
+      const fUrl = makeCardCanvas(false);
+      const bUrl = makeCardCanvas(true);
+      const fImg = new Image(); const bImg = new Image();
+      fImg.src = fUrl; bImg.src = bUrl;
+      state.frontBg = fUrl; state.frontBgObj = fImg;
+      state.backBg = bUrl; state.backBgObj = bImg;
+
+      document.getElementById('label-front').textContent = 'demo_front_design.png';
+      document.getElementById('badge-front').textContent = 'Ready';
+      document.getElementById('badge-front').className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700';
+      document.getElementById('label-back').textContent = 'demo_back_design.png';
+      document.getElementById('badge-back').textContent = 'Ready';
+      document.getElementById('badge-back').className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700';
+
+      state.headers = ['GR No', 'Name', 'Class', 'Father Name', 'Mother Name', 'Guardian Name', 'Phone', 'QR URL'];
+      state.records = [
+        { 'GR No': '101', 'Name': 'Aarav Sharma', 'Class': '10 - A', 'Father Name': 'Rajesh Sharma', 'Mother Name': 'Sunita Sharma', 'Guardian Name': 'Vikram Sharma', 'Phone': '9820112233', 'QR URL': 'https://nehadigital.in/id/101' },
+        { 'GR No': '102', 'Name': 'Harsha Hasmukh Mavji Mehta', 'Class': '10 - A', 'Father Name': 'Hasmukh Mehta', 'Mother Name': 'Kavita Mehta', 'Guardian Name': 'Prakash Mehta', 'Phone': '9820445566', 'QR URL': 'https://nehadigital.in/id/102' },
+        { 'GR No': '103', 'Name': 'Riya Patel', 'Class': '9 - B', 'Father Name': 'Manoj Patel', 'Mother Name': 'Neha Patel', 'Guardian Name': 'Suresh Patel', 'Phone': '9820778899', 'QR URL': 'https://nehadigital.in/id/103' },
+        { 'GR No': '104', 'Name': 'Kabir Verma', 'Class': '8 - C', 'Father Name': 'Anil Verma', 'Mother Name': 'Pooja Verma', 'Guardian Name': 'Deepak Verma', 'Phone': '9820990011', 'QR URL': 'https://nehadigital.in/id/104' },
+        { 'GR No': '105', 'Name': 'Zoya Khan', 'Class': '10 - B', 'Father Name': 'Imran Khan', 'Mother Name': 'Farah Khan', 'Guardian Name': 'Salman Khan', 'Phone': '9820334455', 'QR URL': 'https://nehadigital.in/id/105' },
+        { 'GR No': '106', 'Name': 'Siddharth Nair', 'Class': '9 - A', 'Father Name': 'Mohan Nair', 'Mother Name': 'Lata Nair', 'Guardian Name': 'Gopal Nair', 'Phone': '9820667788', 'QR URL': 'https://nehadigital.in/id/106' },
+      ];
+      state.currentIndex = 0;
+
+      const colors = ['#4f46e5', '#0f172a', '#2563eb', '#059669', '#7c3aed', '#334155'];
+      state.photos = {};
+      state.records.forEach((r, idx) => {
+        const gr = r['GR No'];
+        const ini = r.Name.split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+        const fIni = r['Father Name'].split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+        const mIni = r['Mother Name'].split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+        const gIni = r['Guardian Name'].split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+        [
+          [gr, ini, colors[idx]],
+          [`${gr}_father`, fIni, '#1e293b'],
+          [`${gr}_mother`, mIni, '#4338ca'],
+          [`${gr}_guardian`, gIni, '#475569'],
+        ].forEach(([k, text, bg]) => {
+          const url = makePortrait(text, bg);
+          const im = new Image(); im.src = url;
+          state.photos[k] = { dataUrl: url, imgObj: im, w: 400, h: 480 };
+        });
+      });
+
+      document.getElementById('label-excel').textContent = 'demo_school_6_students.xlsx';
+      document.getElementById('badge-excel').textContent = 'Demo';
+      document.getElementById('badge-excel').className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700';
+      document.getElementById('label-zip').textContent = 'demo_family_portraits.zip (24 photos)';
+      document.getElementById('badge-zip').textContent = 'Demo';
+      document.getElementById('badge-zip').className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700';
+
+      syncColumnsUI();
+      document.getElementById('photo-match-col').value = 'GR No';
+      document.getElementById('qr-data-col').value = 'QR URL';
+
+      // Clean default layout for BOTH sides
+      state.fields.front = [
+        { id: 'f_stu_photo', type: 'photo', slot: 'student', label: 'Student Photo', x: 0.05, y: 0.29, w: 0.27, h: 0.56, shape: 'rounded', focusY: 20 },
+        { id: 'f_name', type: 'text', col: 'Name', x: 0.36, y: 0.33, w: 0.58, h: 0.14, fontFamily: 'Montserrat', fontSize: 13, color: '#0f172a', bold: true, align: 'left', overflow: 'shrink' },
+        { id: 'f_class', type: 'text', col: 'Class', x: 0.36, y: 0.50, w: 0.30, h: 0.10, fontFamily: 'Inter', fontSize: 9.5, color: '#4f46e5', bold: true, align: 'left', overflow: 'shrink' },
+        { id: 'f_gr', type: 'text', col: 'GR No', x: 0.68, y: 0.50, w: 0.26, h: 0.10, fontFamily: 'Inter', fontSize: 9.5, color: '#0f172a', bold: true, align: 'right', overflow: 'shrink' },
+        { id: 'f_phone', type: 'text', col: 'Phone', x: 0.36, y: 0.66, w: 0.55, h: 0.10, fontFamily: 'Inter', fontSize: 9, color: '#334155', bold: false, align: 'left', overflow: 'shrink' },
+      ];
+      state.fields.back = [
+        { id: 'b_f_photo', type: 'photo', slot: 'father', label: 'Father Photo', x: 0.07, y: 0.22, w: 0.20, h: 0.38, shape: 'circle', focusY: 20 },
+        { id: 'b_m_photo', type: 'photo', slot: 'mother', label: 'Mother Photo', x: 0.31, y: 0.22, w: 0.20, h: 0.38, shape: 'circle', focusY: 20 },
+        { id: 'b_g_photo', type: 'photo', slot: 'guardian', label: 'Guardian Photo', x: 0.55, y: 0.22, w: 0.20, h: 0.38, shape: 'circle', focusY: 20 },
+        { id: 'b_qr', type: 'qr', label: 'QR Code', x: 0.78, y: 0.26, w: 0.16, h: 0.30 },
+        { id: 'b_fname', type: 'text', col: 'Father Name', x: 0.05, y: 0.64, w: 0.24, h: 0.09, fontFamily: 'Inter', fontSize: 7.5, color: '#0f172a', bold: true, align: 'center', overflow: 'shrink' },
+        { id: 'b_mname', type: 'text', col: 'Mother Name', x: 0.29, y: 0.64, w: 0.24, h: 0.09, fontFamily: 'Inter', fontSize: 7.5, color: '#0f172a', bold: true, align: 'center', overflow: 'shrink' },
+        { id: 'b_gname', type: 'text', col: 'Guardian Name', x: 0.53, y: 0.64, w: 0.24, h: 0.09, fontFamily: 'Inter', fontSize: 7.5, color: '#0f172a', bold: true, align: 'center', overflow: 'shrink' },
+      ];
+
+      goToStep(2);
+      toast('Demo loaded: 6 students with Front & Back layouts, Family Portraits & QR Code!', 'success');
+    }
+
+    // =========================================================================
+    // EDITOR: FRONT/BACK SWITCH, ADD/DRAG/RESIZE/INSPECT
+    // =========================================================================
+    function switchSide(side) {
+      state.activeSide = side;
+      state.selectedFieldId = null;
+      document.getElementById('tab-front').className = side === 'front' ? 'px-4 py-1.5 rounded-lg text-xs font-bold bg-slate-900 text-white shadow-sm transition' : 'px-4 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 transition';
+      document.getElementById('tab-back').className = side === 'back' ? 'px-4 py-1.5 rounded-lg text-xs font-bold bg-slate-900 text-white shadow-sm transition' : 'px-4 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 transition';
+      document.getElementById('palette-active-side-label').textContent = side === 'front' ? 'Front Side' : 'Back Side';
+      document.getElementById('stage-meta-label').textContent = `${side === 'front' ? 'Front' : 'Back'} Side • ${state.cardWmm} × ${state.cardHmm} mm`;
+      renderCanvas();
+      updateInspector();
+    }
+
+    function activeFields() { return state.fields[state.activeSide]; }
+
+    function addTextField(col) {
+      const id = 't_' + Date.now();
+      activeFields().push({
+        id, type: 'text', col, x: 0.35, y: 0.40, w: 0.45, h: 0.12,
+        fontFamily: 'Inter', fontSize: 11, color: '#0f172a', bold: true, align: 'left', overflow: 'shrink',
+      });
+      state.selectedFieldId = id;
+      renderCanvas(); updateInspector();
+    }
+
+    function addPhotoSlot(slot, label) {
+      const id = 'p_' + slot + '_' + Date.now();
+      activeFields().push({
+        id, type: 'photo', slot, label, x: 0.08, y: 0.28, w: 0.24, h: 0.48, shape: 'rounded', focusY: 20,
+      });
+      state.selectedFieldId = id;
+      renderCanvas(); updateInspector();
+    }
+
+    function addQrField() {
+      const id = 'q_' + Date.now();
+      activeFields().push({ id, type: 'qr', label: 'QR Code', x: 0.76, y: 0.28, w: 0.18, h: 0.32 });
+      state.selectedFieldId = id;
+      renderCanvas(); updateInspector();
+    }
+
+    function deleteFieldById(id) {
+      state.fields[state.activeSide] = activeFields().filter((f) => f.id !== id);
+      if (state.selectedFieldId === id) state.selectedFieldId = null;
+      renderCanvas(); updateInspector();
+    }
+    function deleteSelectedField() {
+      if (state.selectedFieldId) deleteFieldById(state.selectedFieldId);
+    }
+
+    function getSelected() {
+      return activeFields().find((f) => f.id === state.selectedFieldId) || null;
+    }
+
+    function updateInspector() {
+      const f = getSelected();
+      const empty = document.getElementById('inspector-empty');
+      const t = document.getElementById('inspector-text');
+      const p = document.getElementById('inspector-photo');
+      const q = document.getElementById('inspector-qr');
+      const del = document.getElementById('btn-del-selected');
+      empty.classList.add('hidden'); t.classList.add('hidden'); p.classList.add('hidden'); q.classList.add('hidden'); del.classList.add('hidden');
+
+      if (!f) { empty.classList.remove('hidden'); return; }
+      del.classList.remove('hidden');
+      if (f.type === 'text') {
+        t.classList.remove('hidden'); t.classList.add('flex');
+        document.getElementById('insp-text-name').textContent = f.col;
+        document.getElementById('insp-font').value = f.fontFamily;
+        document.getElementById('insp-size').value = f.fontSize;
+        document.getElementById('insp-color').value = f.color;
+        document.getElementById('insp-overflow').value = f.overflow;
+      } else if (f.type === 'photo') {
+        p.classList.remove('hidden'); p.classList.add('flex');
+        document.getElementById('insp-photo-name').textContent = f.label;
+        document.getElementById('insp-focus').value = f.focusY ?? 20;
+        document.getElementById('insp-focus-lbl').textContent = `${f.focusY ?? 20}%`;
+        ['rect', 'rounded', 'circle', 'triangle'].forEach((s) => {
+          document.getElementById(`shape-${s}`).className = f.shape === s
+            ? 'py-1.5 rounded-lg border border-indigo-600 bg-indigo-50 text-indigo-800 font-bold'
+            : 'py-1.5 rounded-lg border border-slate-300 font-medium';
+        });
+      } else {
+        q.classList.remove('hidden');
+      }
+    }
+
+    function updateFieldProp() {
+      const f = getSelected();
+      if (!f || f.type !== 'text') return;
+      f.fontFamily = document.getElementById('insp-font').value;
+      f.fontSize = parseFloat(document.getElementById('insp-size').value) || 10;
+      f.color = document.getElementById('insp-color').value;
+      f.overflow = document.getElementById('insp-overflow').value;
+      renderCanvas();
+    }
+    function toggleProp(prop) { const f = getSelected(); if (f) { f[prop] = !f[prop]; renderCanvas(); } }
+    function setAlign(a) { const f = getSelected(); if (f) { f.align = a; renderCanvas(); } }
+    function setShape(s) { const f = getSelected(); if (f) { f.shape = s; updateInspector(); renderCanvas(); } }
+    function setFocusY(v) { const f = getSelected(); if (f) { f.focusY = parseInt(v, 10); document.getElementById('insp-focus-lbl').textContent = `${v}%`; renderCanvas(); } }
+
+    function resolvePhoto(rec, slot) {
+      if (!rec) return null;
+      const matchCol = document.getElementById('photo-match-col').value;
+      const base = normalizeKey(rec[matchCol]);
+      if (!base) return null;
+      if (slot === 'student') return state.photos[base] || null;
+      return state.photos[`${base}_${slot}`] || state.photos[base] || null;
+    }
+
+    function renderQrDataUrl(text) {
+      const holder = document.getElementById('qr-hidden-stage');
+      holder.innerHTML = '';
+      new QRCode(holder, { text: text || 'NEHA-DIGITAL-PRINT', width: 200, height: 200, correctLevel: QRCode.CorrectLevel.M });
+      const canvas = holder.querySelector('canvas');
+      return canvas ? canvas.toDataURL('image/png') : null;
+    }
+
+    function renderCanvas() {
+      const bgImg = document.getElementById('stage-bg-img');
+      const empty = document.getElementById('stage-empty-state');
+      const bgSrc = state.activeSide === 'front' ? state.frontBg : state.backBg;
+      if (bgSrc) {
+        bgImg.src = bgSrc; bgImg.classList.remove('hidden'); empty.classList.add('hidden');
+      } else {
+        bgImg.classList.add('hidden'); empty.classList.remove('hidden');
+        document.getElementById('stage-empty-title').textContent = `No ${state.activeSide === 'front' ? 'Front' : 'Back'} Design Uploaded`;
+      }
+
+      const layer = document.getElementById('stage-fields-layer');
+      layer.innerHTML = '';
+      const rec = state.records[state.currentIndex] || null;
+      const stage = document.getElementById('card-stage');
+      const ptToPx = (stage.clientWidth || 440) / (state.cardWmm * 2.83465);
+
+      activeFields().forEach((f) => {
+        const el = document.createElement('div');
+        el.style.position = 'absolute';
+        el.style.left = `${f.x * 100}%`;
+        el.style.top = `${f.y * 100}%`;
+        el.style.width = `${f.w * 100}%`;
+        el.style.height = `${f.h * 100}%`;
+        el.style.cursor = 'move';
+        if (f.id === state.selectedFieldId) el.classList.add('field-selected');
+
+        if (f.type === 'photo') {
+          const ph = resolvePhoto(rec, f.slot || 'student');
+          const inner = document.createElement('div');
+          inner.style.width = '100%'; inner.style.height = '100%';
+          inner.style.overflow = 'hidden';
+          inner.style.borderRadius = f.shape === 'circle' ? '9999px' : (f.shape === 'rounded' ? '10px' : '0px');
+          inner.style.clipPath = f.shape === 'triangle' ? 'polygon(50% 0%, 0% 100%, 100% 100%)' : 'none';
+          inner.style.background = '#e2e8f0';
+          inner.style.display = 'flex'; inner.style.alignItems = 'center'; inner.style.justifyContent = 'center';
+          if (ph) {
+            const img = document.createElement('img');
+            img.src = ph.dataUrl;
+            img.style.width = '100%'; img.style.height = '100%';
+            img.style.objectFit = 'cover';
+            img.style.objectPosition = `50% ${f.focusY ?? 20}%`;
+            img.style.pointerEvents = 'none';
+            inner.appendChild(img);
+          } else {
+            inner.innerHTML = `<span style="font-size:9px;font-weight:700;color:#475569;text-align:center;padding:2px;">${f.label}</span>`;
+          }
+          el.appendChild(inner);
+        } else if (f.type === 'qr') {
+          const qrCol = document.getElementById('qr-data-col').value;
+          const qrText = rec ? String(rec[qrCol] || rec[state.headers[0]] || 'ID') : 'SAMPLE-QR';
+          const url = renderQrDataUrl(qrText);
+          if (url) {
+            const img = document.createElement('img');
+            img.src = url;
+            img.style.width = '100%'; img.style.height = '100%';
+            img.style.objectFit = 'contain';
+            img.style.background = '#ffffff';
+            img.style.padding = '2px';
+            img.style.pointerEvents = 'none';
+            el.appendChild(img);
+          }
+        } else {
+          const val = rec ? String(rec[f.col] ?? '') : f.col;
+          const inner = document.createElement('div');
+          inner.style.width = '100%'; inner.style.height = '100%';
+          inner.style.display = 'flex'; inner.style.alignItems = 'center';
+          inner.style.justifyContent = f.align === 'center' ? 'center' : (f.align === 'right' ? 'flex-end' : 'flex-start');
+          inner.style.fontFamily = `'${f.fontFamily}', sans-serif`;
+          inner.style.fontWeight = f.bold ? '700' : '400';
+          inner.style.color = f.color;
+          inner.style.lineHeight = '1.15';
+          inner.style.overflow = 'hidden';
+          inner.style.whiteSpace = f.overflow === 'shrink' ? 'nowrap' : 'normal';
+          const sizePx = f.fontSize * ptToPx;
+          inner.style.fontSize = `${sizePx}px`;
+          inner.textContent = val;
+          el.appendChild(inner);
+          if (f.overflow === 'shrink') {
+            requestAnimationFrame(() => {
+              let s = sizePx;
+              while (inner.scrollWidth > inner.clientWidth - 2 && s > 6) {
+                s -= 0.5;
+                inner.style.fontSize = `${s}px`;
+              }
+            });
+          }
+        }
+
+        if (f.id === state.selectedFieldId) {
+          const del = document.createElement('div');
+          del.className = 'field-delete-btn';
+          del.textContent = '×';
+          del.onmousedown = (e) => { e.stopPropagation(); deleteFieldById(f.id); };
+          el.appendChild(del);
+
+          const rh = document.createElement('div');
+          rh.className = 'resize-handle';
+          rh.onmousedown = (e) => {
+            e.stopPropagation();
+            const r = stage.getBoundingClientRect();
+            state.resize = { id: f.id, sx: e.clientX, sy: e.clientY, ow: f.w, oh: f.h, sw: r.width, sh: r.height };
+          };
+          el.appendChild(rh);
+        }
+
+        el.onmousedown = (e) => {
+          state.selectedFieldId = f.id;
+          const r = stage.getBoundingClientRect();
+          state.drag = { id: f.id, sx: e.clientX, sy: e.clientY, ox: f.x, oy: f.y, sw: r.width, sh: r.height };
+          renderCanvas(); updateInspector();
+        };
+        layer.appendChild(el);
+      });
+
+      document.getElementById('record-counter').textContent = state.records.length ? `${state.currentIndex + 1} / ${state.records.length}` : '0 / 0';
+    }
+
+    window.addEventListener('mousemove', (e) => {
+      if (state.drag) {
+        const d = state.drag;
+        const f = activeFields().find((x) => x.id === d.id);
+        if (!f) return;
+        f.x = Math.max(0, Math.min(1 - f.w, d.ox + (e.clientX - d.sx) / d.sw));
+        f.y = Math.max(0, Math.min(1 - f.h, d.oy + (e.clientY - d.sy) / d.sh));
+        renderCanvas();
+      } else if (state.resize) {
+        const r = state.resize;
+        const f = activeFields().find((x) => x.id === r.id);
+        if (!f) return;
+        f.w = Math.max(0.08, Math.min(1 - f.x, r.ow + (e.clientX - r.sx) / r.sw));
+        f.h = Math.max(0.06, Math.min(1 - f.y, r.oh + (e.clientY - r.sy) / r.sh));
+        renderCanvas();
+      }
+    });
+    window.addEventListener('mouseup', () => { state.drag = null; state.resize = null; });
+
+    function prevRecord() { if (state.records.length) { state.currentIndex = (state.currentIndex - 1 + state.records.length) % state.records.length; renderCanvas(); } }
+    function nextRecord() { if (state.records.length) { state.currentIndex = (state.currentIndex + 1) % state.records.length; renderCanvas(); } }
+    function jumpToLongestText() {
+      if (!state.records.length) return;
+      let max = -1, idx = 0;
+      state.records.forEach((r, i) => {
+        const len = Math.max(...Object.values(r).map((v) => String(v).length));
+        if (len > max) { max = len; idx = i; }
+      });
+      state.currentIndex = idx;
+      renderCanvas();
+      toast(`Showing record #${idx + 1} with longest text (${max} chars).`, 'info');
+    }
+
+    // =========================================================================
+    // STEP 3: LOCAL & GEMINI AI PREFLIGHT CHECK
+    // =========================================================================
+    function runLocalPreflight() {
+      const matchCol = document.getElementById('photo-match-col').value;
+      const seen = {};
+      let missing = 0, dups = 0, longNames = 0;
+      state.records.forEach((r) => {
+        const key = normalizeKey(r[matchCol]);
+        if (key) {
+          if (seen[key]) dups++;
+          else seen[key] = true;
+        }
+        if (matchCol && !state.photos[key]) missing++;
+        const nameVal = String(r.Name || r.name || '');
+        if (nameVal.length > 22) longNames++;
+      });
+      document.getElementById('qc-missing').textContent = missing;
+      document.getElementById('qc-dups').textContent = dups;
+      document.getElementById('qc-long').textContent = longNames;
+    }
+
+    async function runGeminiPreflight() {
+      if (!state.records.length) {
+        toast('Please upload Excel or load Demo Data first.', 'warning');
+        return;
+      }
+      const box = document.getElementById('gemini-report-content');
+      box.innerHTML = '<span class="font-semibold text-indigo-600">Analyzing batch with Google Gemini AI...</span>';
+
+      const sample = state.records.slice(0, 25);
+      const userQuery = `Analyze this ID card printing Excel batch (total ${state.records.length} rows, showing first ${sample.length}). Flag: 1) duplicate IDs/GR numbers, 2) extra-long names needing wrap/shrink, 3) weird casing or formatting. Give a concise bulleted pre-press recommendation for Neha Digital Print.\n\nData: ${JSON.stringify(sample)}`;
+
+      try {
+        const apiKey = "";
+        const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+        const res = await fetch(apiUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ contents: [{ parts: [{ text: userQuery }] }] }),
+        });
+        const data = await res.json();
+        const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (text) {
+          box.innerHTML = text.replace(/\n/g, '<br/>').replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+          toast('Gemini AI Preflight Check complete.', 'success');
+        } else {
+          throw new Error('Empty AI response');
+        }
+      } catch (err) {
+        box.innerHTML = '<strong>Offline Preflight Summary:</strong> Local checks completed above. (Connect a live Gemini API key via runtime/proxy for AI natural-language audits.)';
+        toast('Gemini check fell back to local summary.', 'warning');
+      }
+    }
+
+    // =========================================================================
+    // STEP 4: DUPLEX IMPOSITION & HORIZONTALLY MIRRORED PDF EXPORT
+    // =========================================================================
+    function getLayout() {
+      const [sheetW, sheetH] = document.getElementById('sheet-size').value.split('x').map(Number);
+      const bleed = parseFloat(document.getElementById('sheet-bleed').value) || 0;
+      const gutter = parseFloat(document.getElementById('sheet-gutter').value) || 0;
+      const margin = 8;
+      const cellW = state.cardWmm + bleed * 2;
+      const cellH = state.cardHmm + bleed * 2;
+      const cols = Math.max(1, Math.floor((sheetW - margin * 2 + gutter) / (cellW + gutter)));
+      const rows = Math.max(1, Math.floor((sheetH - margin * 2 + gutter) / (cellH + gutter)));
+      const perSheet = cols * rows;
+      return { sheetW, sheetH, bleed, gutter, cellW, cellH, cols, rows, perSheet };
+    }
+
+    function updateImpositionBadge() {
+      const l = getLayout();
+      const mode = document.getElementById('duplex-mode').value;
+      const pairs = Math.ceil(state.records.length / l.perSheet) || 0;
+      const pages = mode === 'single' ? pairs : pairs * 2;
+      document.getElementById('imposition-badge').textContent = `${l.cols} × ${l.rows} = ${l.perSheet}/sheet • ${pages} PDF page(s)`;
+    }
+
+    function renderSideToCanvas(rec, side, dpi = 220) {
+      const bleed = parseFloat(document.getElementById('sheet-bleed').value) || 0;
+      const pxPerMm = dpi / 25.4;
+      const tw = Math.round(state.cardWmm * pxPerMm);
+      const th = Math.round(state.cardHmm * pxPerMm);
+      const bp = Math.round(bleed * pxPerMm);
+
+      const c = document.createElement('canvas');
+      c.width = tw + bp * 2; c.height = th + bp * 2;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, c.width, c.height);
+
+      const bgObj = side === 'front' ? state.frontBgObj : state.backBgObj;
+      if (bgObj) ctx.drawImage(bgObj, 0, 0, c.width, c.height);
+
+      const ptToPx = dpi / 72;
+      state.fields[side].forEach((f) => {
+        const fx = bp + f.x * tw, fy = bp + f.y * th, fw = f.w * tw, fh = f.h * th;
+        if (f.type === 'photo') {
+          const ph = resolvePhoto(rec, f.slot || 'student');
+          ctx.save();
+          ctx.beginPath();
+          if (f.shape === 'circle') ctx.ellipse(fx + fw / 2, fy + fh / 2, fw / 2, fh / 2, 0, 0, Math.PI * 2);
+          else if (f.shape === 'triangle') { ctx.moveTo(fx + fw / 2, fy); ctx.lineTo(fx, fy + fh); ctx.lineTo(fx + fw, fy + fh); ctx.closePath(); }
+          else if (f.shape === 'rounded') { const r = Math.min(fw, fh) * 0.08; ctx.roundRect(fx, fy, fw, fh, r); }
+          else ctx.rect(fx, fy, fw, fh);
+          ctx.clip();
+          if (ph && ph.imgObj) {
+            const ir = ph.w / ph.h, br = fw / fh;
+            let sx = 0, sy = 0, sw = ph.w, sh = ph.h;
+            if (ir > br) { sw = ph.h * br; sx = (ph.w - sw) / 2; }
+            else { sh = ph.w / br; sy = (ph.h - sh) * ((f.focusY ?? 20) / 100); }
+            ctx.drawImage(ph.imgObj, sx, sy, sw, sh, fx, fy, fw, fh);
+          }
+          ctx.restore();
+        } else if (f.type === 'qr') {
+          const qrCol = document.getElementById('qr-data-col').value;
+          const url = renderQrDataUrl(rec ? String(rec[qrCol] || 'ID') : 'ID');
+          if (url) {
+            const qImg = new Image(); qImg.src = url;
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(fx, fy, fw, fh);
+            ctx.drawImage(qImg, fx, fy, fw, fh);
+          }
+        } else {
+          const txt = rec ? String(rec[f.col] ?? '') : '';
+          let sz = f.fontSize * ptToPx;
+          ctx.fillStyle = f.color || '#0f172a';
+          ctx.textBaseline = 'middle';
+          ctx.textAlign = f.align || 'left';
+          const tx = f.align === 'center' ? fx + fw / 2 : (f.align === 'right' ? fx + fw : fx);
+          ctx.font = `${f.bold ? 'bold ' : ''}${sz}px '${f.fontFamily}', sans-serif`;
+          if (f.overflow === 'shrink') {
+            while (ctx.measureText(txt).width > fw && sz > 8) {
+              sz -= 1;
+              ctx.font = `${f.bold ? 'bold ' : ''}${sz}px '${f.fontFamily}', sans-serif`;
+            }
+            ctx.fillText(txt, tx, fy + fh / 2);
+          } else {
+            const words = txt.split(' ');
+            const lines = []; let ln = '';
+            words.forEach((w) => {
+              const t = ln ? `${ln} ${w}` : w;
+              if (ctx.measureText(t).width > fw && ln) { lines.push(ln); ln = w; } else ln = t;
+            });
+            if (ln) lines.push(ln);
+            const lh = sz * 1.15;
+            const sy = fy + fh / 2 - ((lines.length - 1) * lh) / 2;
+            lines.forEach((line, i) => ctx.fillText(line, tx, sy + i * lh));
+          }
+        }
+      });
+      return c.toDataURL('image/jpeg', 0.92);
+    }
+
+    function drawCropMarks(doc, x, y, bleed, w, h) {
+      const tx1 = x + bleed, ty1 = y + bleed, tx2 = tx1 + w, ty2 = ty1 + h, mk = 2.5;
+      doc.setDrawColor(15, 23, 42);
+      doc.setLineWidth(0.15);
+      doc.line(tx1 - mk, ty1, tx1 - 0.5, ty1); doc.line(tx1, ty1 - mk, tx1, ty1 - 0.5);
+      doc.line(tx2 + 0.5, ty1, tx2 + mk, ty1); doc.line(tx2, ty1 - mk, tx2, ty1 - 0.5);
+      doc.line(tx1 - mk, ty2, tx1 - 0.5, ty2); doc.line(tx1, ty2 + 0.5, tx1, ty2 + mk);
+      doc.line(tx2 + 0.5, ty2, tx2 + mk, ty2); doc.line(tx2, ty2 + 0.5, tx2, ty2 + mk);
+    }
+
+    async function exportPrintPDF() {
+      if (state.mode !== 'admin') { requestAdminMode(); return; }
+      if (!state.records.length) { toast('Load records first.', 'warning'); return; }
+
+      const { jsPDF } = window.jspdf;
+      const l = getLayout();
+      const mode = document.getElementById('duplex-mode').value;
+      const crop = document.getElementById('sheet-cropmarks').checked;
+      const doc = new jsPDF({ unit: 'mm', format: [l.sheetW, l.sheetH], orientation: 'portrait' });
+
+      const gridW = l.cols * l.cellW + (l.cols - 1) * l.gutter;
+      const gridH = l.rows * l.cellH + (l.rows - 1) * l.gutter;
+      const startX = (l.sheetW - gridW) / 2;
+      const startY = (l.sheetH - gridH) / 2;
+
+      const progWrap = document.getElementById('pdf-prog-wrap');
+      const progBar = document.getElementById('pdf-prog-bar');
+      const progPct = document.getElementById('pdf-prog-pct');
+      const progLbl = document.getElementById('pdf-prog-label');
+      progWrap.classList.remove('hidden');
+
+      const totalSheets = Math.ceil(state.records.length / l.perSheet);
+      let firstPage = true;
+
+      for (let s = 0; s < totalSheets; s++) {
+        const batch = state.records.slice(s * l.perSheet, (s + 1) * l.perSheet);
+        if (!firstPage) doc.addPage([l.sheetW, l.sheetH], 'portrait');
+        firstPage = false;
+
+        // FRONT PAGE (Normal order: 0, 1, 2, ...)
+        for (let i = 0; i < batch.length; i++) {
+          const col = i % l.cols;
+          const row = Math.floor(i / l.cols);
+          const x = startX + col * (l.cellW + l.gutter);
+          const y = startY + row * (l.cellH + l.gutter);
+          const img = renderSideToCanvas(batch[i], 'front', 220);
+          doc.addImage(img, 'JPEG', x, y, l.cellW, l.cellH);
+          if (crop) drawCropMarks(doc, x, y, l.bleed, state.cardWmm, state.cardHmm);
+        }
+
+        // BACK PAGE (HORIZONTALLY MIRRORED column order per row: e.g. 2, 1 | 4, 3)
+        if (mode !== 'single') {
+          doc.addPage([l.sheetW, l.sheetH], 'portrait');
+          for (let i = 0; i < batch.length; i++) {
+            const col = i % l.cols;
+            const mirroredCol = (l.cols - 1) - col;
+            const row = Math.floor(i / l.cols);
+            const x = startX + mirroredCol * (l.cellW + l.gutter);
+            const y = startY + row * (l.cellH + l.gutter);
+            const recForBack = mode === 'same-back' ? null : batch[i];
+            const img = renderSideToCanvas(recForBack, 'back', 220);
+            doc.addImage(img, 'JPEG', x, y, l.cellW, l.cellH);
+            if (crop) drawCropMarks(doc, x, y, l.bleed, state.cardWmm, state.cardHmm);
+          }
+        }
+
+        const pct = Math.round(((s + 1) / totalSheets) * 100);
+        progBar.style.width = `${pct}%`;
+        progPct.textContent = `${pct}%`;
+        progLbl.textContent = `Generated sheet pair ${s + 1} of ${totalSheets}...`;
+        await new Promise((r) => setTimeout(r, 10));
+      }
+
+      doc.save(`Neha_Digital_Print_Duplex_${state.records.length}_Cards.pdf`);
+      toast('Duplex Print-Ready PDF downloaded!', 'success');
+      setTimeout(() => progWrap.classList.add('hidden'), 1500);
+    }
+
+    updateStageSize();
+    updateImpositionBadge();
+  </script>
+</body>
+</html>
